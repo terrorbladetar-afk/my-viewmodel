@@ -27,7 +27,7 @@ import java.util.Properties;
 public class ExampleMod {
     public static float rightX = 0.0f, rightY = 0.0f, rightZ = 0.0f;
     public static float leftX = 0.0f, leftY = 0.0f, leftZ = 0.0f;
-    private static final KeyBinding OPEN_MENU = new KeyBinding("Настройка рук", GLFW.GLFW_KEY_RIGHT_SHIFT, "MyViewModel");
+    private static final KeyBinding OPEN_MENU = new KeyBinding("Hand ViewModel Menu", GLFW.GLFW_KEY_RIGHT_SHIFT, "MyViewModel");
     private static final File CONFIG_FILE = FMLPaths.CONFIGDIR.get().resolve("myviewmodel.properties").toFile();
 
     public ExampleMod() {
@@ -69,8 +69,8 @@ public class ExampleMod {
 
     @SubscribeEvent
     public void onKey(InputEvent.KeyInputEvent event) {
-        if (OPEN_MENU.isPressed()) {
-            Minecraft.getInstance().displayGuiScreen(new HandGui());
+        if (OPEN_MENU.consumeClick()) {
+            Minecraft.getInstance().setScreen(new HandGui());
         }
     }
 
@@ -91,12 +91,12 @@ public class ExampleMod {
         protected void init() {
             int cx = this.width / 2;
             int cy = this.height / 2 - 60;
-            addRow(cx, cy, "Правая X", () -> rightX, v -> { rightX = v; saveConfig(); });
-            addRow(cx, cy + 25, "Правая Y", () -> rightY, v -> { rightY = v; saveConfig(); });
-            addRow(cx, cy + 50, "Правая Z", () -> rightZ, v -> { rightZ = v; saveConfig(); });
-            addRow(cx, cy + 80, "Левая X", () -> leftX, v -> { leftX = v; saveConfig(); });
-            addRow(cx, cy + 105, "Левая Y", () -> leftY, v -> { leftY = v; saveConfig(); });
-            addRow(cx, cy + 130, "Левая Z", () -> leftZ, v -> { leftZ = v; saveConfig(); });
+            addRow(cx, cy, "Right Hand (X)", () -> rightX, v -> { rightX = v; saveConfig(); });
+            addRow(cx, cy + 25, "Right Hand (Y)", () -> rightY, v -> { rightY = v; saveConfig(); });
+            addRow(cx, cy + 50, "Right Hand (Z)", () -> rightZ, v -> { rightZ = v; saveConfig(); });
+            addRow(cx, cy + 80, "Left Hand (X)", () -> leftX, v -> { leftX = v; saveConfig(); });
+            addRow(cx, cy + 105, "Left Hand (Y)", () -> leftY, v -> { leftY = v; saveConfig(); });
+            addRow(cx, cy + 130, "Left Hand (Z)", () -> leftZ, v -> { leftZ = v; saveConfig(); });
         }
 
         private void addRow(int cx, int y, String name, java.util.function.Supplier<Float> get, java.util.function.Consumer<Float> set) {
