@@ -18,7 +18,6 @@ import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.text.StringTextComponent;
 import net.minecraft.world.gen.Heightmap;
 import net.minecraftforge.client.IWeatherRenderHandler;
-import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -36,6 +35,7 @@ public class ExampleMod {
 
     public static boolean customTimeEnabled = false;
     public static long customTime = 0L;
+    // 0 = Clear, 1 = Rain, 2 = Snow, 3 = Thunder
     public static int weatherMode = 0;
 
     private static final ResourceLocation RAIN_LOCATION = new ResourceLocation("textures/environment/rain.png");
@@ -56,9 +56,9 @@ public class ExampleMod {
     }
 
     public static final KeyBinding OPEN_GUI_KEY = new KeyBinding(
-            "key.examplemod.open_gui",
+            "Open Visual Menu",
             GLFW.GLFW_KEY_BACKSLASH,
-            "key.categories.misc"
+            "Visual Time & Weather"
     );
 
     public ExampleMod() {
@@ -67,57 +67,63 @@ public class ExampleMod {
     }
 
     private void onClientSetup(final FMLClientSetupEvent event) {
-        ClientRegistry.registerKeyBinding(OPEN_GUI_KEY);
-    }
-
-    @SubscribeEvent
-    public void onKeyInput(InputEvent.KeyInputEvent event) {
-        if (OPEN_GUI_KEY.consumeClick()) {
-            Minecraft mc = Minecraft.getInstance();
-            if (mc.screen == null) {
-                mc.setScreen(new VisualWeatherTimeScreen());
-            }
-        }
+        event.enqueueWork(() -> ClientRegistry.registerKeyBinding(OPEN_GUI_KEY));
     }
 
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
+        Minecraft mc = Minecraft.getInstance();
+        ClientWorld world = mc.level;
+        if (world == null) return;
+
+        if (event.phase == TickEvent.Phase.START) {
+            // Отключаем дождь перед тиком звуков и брызг в режимах Clear и Snow
+            if (weatherMode == 0 || weatherMode == 2) {
+                world.setRainLevel(0.0F);
+                world.setThunderLevel(0.0F);
+            }
+        } else if (event.phase == TickEvent.Phase.END) {
+            while (OPEN_GUI_KEY.consumeClick()) {
+                if (mc.screen == null) {
+                    mc.setScreen(new VisualWeatherTimeScreen());
+                }
+            }
+
+            if (customTimeEnabled) {
+                world.setDayTime(customTime);
+            }
+
+            applyWeatherVisuals(world);
+        }
+    }
+
+    @SubscribeEvent
+    public void onRenderTick(TickEvent.RenderTickEvent event) {
+        if (event.phase != TickEvent.Phase.START) return;
+
         ClientWorld world = Minecraft.getInstance().level;
         if (world == null) return;
 
         if (customTimeEnabled) {
             world.setDayTime(customTime);
         }
+
+        applyWeatherVisuals(world);
     }
 
-    @SubscribeEvent
-    public void onRenderTick(TickEvent.RenderTickEvent event) {
-        ClientWorld world = Minecraft.getInstance().level;
-        if (world == null) return;
-
-        if (event.phase == TickEvent.Phase.START) {
-            if (customTimeEnabled) {
-                world.setDayTime(customTime);
+    private static void applyWeatherVisuals(ClientWorld world) {
+        DimensionRenderInfo effects = world.effects();
+        if (weatherMode == 0) {
+            world.setRainLevel(0.0F);
+            world.setThunderLevel(0.0F);
+            if (effects.getWeatherRenderHandler() instanceof CustomWeatherRenderer) {
+                effects.setWeatherRenderHandler(null);
             }
-
-            DimensionRenderInfo effects = world.effects();
-            if (weatherMode == 0) {
-                world.setRainLevel(0.0F);
-                world.setThunderLevel(0.0F);
-                if (effects.getWeatherRenderHandler() instanceof CustomWeatherRenderer) {
-                    effects.setWeatherRenderHandler(null);
-                }
-            } else {
-                world.setRainLevel(1.0F);
-                world.setThunderLevel(weatherMode == 3 ? 1.0F : 0.0F);
-                if (!(effects.getWeatherRenderHandler() instanceof CustomWeatherRenderer)) {
-                    effects.setWeatherRenderHandler(new CustomWeatherRenderer());
-                }
-            }
-        } else if (event.phase == TickEvent.Phase.END) {
-            if (weatherMode == 0 || weatherMode == 2) {
-                world.setRainLevel(0.0F);
-                world.setThunderLevel(0.0F);
+        } else {
+            world.setRainLevel(1.0F);
+            world.setThunderLevel(weatherMode == 3 ? 1.0F : 0.0F);
+            if (!(effects.getWeatherRenderHandler() instanceof CustomWeatherRenderer)) {
+                effects.setWeatherRenderHandler(new CustomWeatherRenderer());
             }
         }
     }
