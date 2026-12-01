@@ -3,7 +3,7 @@ package com.example.examplemod;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.AbstractSliderButton; // Исправленный импорт
+import net.minecraft.client.gui.widget.Widget;
 import net.minecraft.client.gui.widget.button.Button;
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.LightTexture;
@@ -11,6 +11,7 @@ import net.minecraft.client.renderer.Tessellator;
 import net.minecraft.client.renderer.WorldRenderer;
 import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.client.settings.KeyBinding;
+import net.minecraft.client.settings.SliderPercentageOption;
 import net.minecraft.client.world.ClientWorld;
 import net.minecraft.client.world.DimensionRenderInfo;
 import net.minecraft.util.ResourceLocation;
@@ -232,12 +233,22 @@ public class ExampleMod {
                     }
             ));
 
-            // Слайдер времени (кастомный AbstractSliderButton)
-            TimeSlider timeSlider = new TimeSlider(
-                    centerX - 100, centerY - 25, 200, 20,
-                    customTime
+            // Слайдер времени (используем SliderPercentageOption для 1.16.5)
+            SliderPercentageOption timeOption = new SliderPercentageOption(
+                    "examplemod.time",
+                    0.0D, 23999.0D, 1.0F,
+                    (settings) -> (double) customTime,
+                    (settings, value) -> {
+                        customTime = value.longValue();
+                        customTimeEnabled = true;
+                    },
+                    (settings, option) -> new StringTextComponent(
+                            "Time: " + formatTicksToTime(customTime) + " (" + customTime + ")"
+                    )
             );
-            this.children.add(timeSlider); // Исправлено для 1.16.5
+
+            Widget timeSlider = timeOption.createWidget(Minecraft.getInstance().options, centerX - 100, centerY - 25, 200);
+            this.children.add(timeSlider);
 
             // Кнопка вкл/выкл погоды
             this.addButton(new Button(
@@ -260,32 +271,6 @@ public class ExampleMod {
         @Override
         public boolean isPauseScreen() {
             return false;
-        }
-
-        // Кастомный слайдер времени: 0 ~ 23999 тиков
-        private static class TimeSlider extends AbstractSliderButton {
-            private static final long MIN = 0L;
-            private static final long MAX = 23999L;
-
-            TimeSlider(int x, int y, int width, int height, long initialValue) {
-                super(x, y, width, height, new StringTextComponent(""), (double) (initialValue - MIN) / (double) (MAX - MIN));
-                this.updateMessage();
-            }
-
-            @Override
-            protected void updateMessage() {
-                long ticks = this.getTicks();
-                this.setMessage(new StringTextComponent("Time: " + formatTicksToTime(ticks) + " (" + ticks + ")"));
-            }
-
-            @Override
-            protected void applyValue() {
-                // Значение применяется автоматически через getTicks()
-            }
-
-            long getTicks() {
-                return MIN + Math.round(this.value * (double) (MAX - MIN));
-            }
         }
     }
 }
