@@ -1,12 +1,23 @@
 package com.example.examplemod;
 
+import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screen.Screen;
 import net.minecraft.client.gui.widget.button.Button;
+import net.minecraft.client.renderer.BufferBuilder;
+import net.minecraft.client.renderer.LightTexture;
+import net.minecraft.client.renderer.Tessellator;
+import net.minecraft.client.renderer.WorldRenderer;
+import net.minecraft.client.renderer.vertex.DefaultVertexFormats;
 import net.minecraft.client.settings.KeyBinding;
 import net.minecraft.client.world.ClientWorld;
+import net.minecraft.client.world.DimensionRenderInfo;
+import net.minecraft.util.ResourceLocation;
+import net.minecraft.util.math.BlockPos;
+import net.minecraft.util.math.MathHelper;
 import net.minecraft.util.text.StringTextComponent;
-import net.minecraftforge.api.distmarker.Dist;
+import net.minecraft.world.gen.Heightmap;
+import net.minecraftforge.client.IWeatherRenderHandler;
 import net.minecraftforge.client.event.InputEvent;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
@@ -18,15 +29,31 @@ import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import org.lwjgl.glfw.GLFW;
 
+import java.util.Random;
+
 @Mod("examplemod")
 public class ExampleMod {
 
-    // Настройки визуала (хранятся в памяти клиента)
     public static boolean customTimeEnabled = false;
-    public static long customTime = 0L; // 0 = рассвет (6:00), 23999 = минута до рассвета
+    public static long customTime = 0L; // 0 = рассвет (06:00), 23999 = минута до рассвета (05:59)
     public static boolean snowEnabled = false;
 
-    // Клавиша открытия меню (\)
+    private static final ResourceLocation SNOW_LOCATION = new ResourceLocation("textures/environment/snow.png");
+    private static final float[] RAIN_SIZE_X = new float[1024];
+    private static final float[] RAIN_SIZE_Z = new float[1024];
+
+    static {
+        for (int i = 0; i < 32; ++i) {
+            for (int j = 0; j < 32; ++j) {
+                float f = (float) (j - 16);
+                float f1 = (float) (i - 16);
+                float f2 = MathHelper.sqrt(f * f + f1 * f1);
+                RAIN_SIZE_X[i << 5 | j] = -f1 / f2;
+                RAIN_SIZE_Z[i << 5 | j] = f / f2;
+            }
+        }
+    }
+
     public static final KeyBinding OPEN_GUI_KEY = new KeyBinding(
             "key.examplemod.open_gui",
             GLFW.GLFW_KEY_BACKSLASH,
@@ -42,7 +69,6 @@ public class ExampleMod {
         ClientRegistry.registerKeyBinding(OPEN_GUI_KEY);
     }
 
-    // Открытие GUI по нажатию на '\'
     @SubscribeEvent
     public void onKeyInput(InputEvent.KeyInputEvent event) {
         if (OPEN_GUI_KEY.consumeClick()) {
@@ -53,90 +79,134 @@ public class ExampleMod {
         }
     }
 
-    // Подмена времени и погоды каждый клиентский тик
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
         Minecraft mc = Minecraft.getInstance();
         ClientWorld world = mc.level;
         if (world == null) return;
 
-        // 1. Визуальное время (перезаписываем до и после тика, чтобы сервер не сбивал)
+        // 1. Визуальное время (фиксируем каждый тик поверх времени сервера)
         if (customTimeEnabled) {
             world.setDayTime(customTime);
         }
 
-        // 2. Визуальная погода (включаем уровень дождя для рендера осадков)
+        // 2. Визуальный снег через встроенный WeatherRenderHandler Forge (без Mixin)
+        DimensionRenderInfo effects = world.effects();
         if (snowEnabled) {
             world.setRainLevel(1.0F);
+            if (!(effects.getWeatherRenderHandler() instanceof CustomSnowRenderer)) {
+                effects.setWeatherRenderHandler(new CustomSnowRenderer());
+            }
+        } else if (effects.getWeatherRenderHandler() instanceof CustomSnowRenderer) {
+            effects.setWeatherRenderHandler(null);
+            world.setRainLevel(0.0F);
         }
     }
 
-    // Простое меню с ползунком времени и кнопкой снега
+    // Рендерер чистого снега в любом биоме (использует стандартную текстуру snow.png)
+    public static class CustomSnowRenderer implements IWeatherRenderHandler {
+        @Override
+        public void render(int ticks, float partialTicks, ClientWorld world, Minecraft mc, LightTexture lightTexture, double camX, double camY, double camZ) {
+            float rainStrength = world.getRainLevel(partialTicks);
+            if (rainStrength <= 0.0F) return;
+
+            lightTexture.turnOnLightLayer();
+            int playerX = MathHelper.floor(camX);
+            int playerY = MathHelper.floor(camY);
+            int playerZ = MathHelper.floor(camZ);
+
+            Tessellator tessellator = Tessellator.getInstance();
+            BufferBuilder buffer = tessellator.getBuilder();
+            RenderSystem.disableCull();
+            RenderSystem.normal3f(0.0F, 1.0F, 0.0F);
+            RenderSystem.enableBlend();
+            RenderSystem.defaultBlendFunc();
+            RenderSystem.defaultAlphaFunc();
+            RenderSystem.enableAlphaTest();
+
+            int range = Minecraft.useFancyGraphics() ? 10 : 5;
+            int currentTexture = -1;
+            float animTicks = (float) ticks + partialTicks;
+            RenderSystem.color4f(1.0F, 1.0F, 1.0F, 1.0F);
+            BlockPos.Mutable mutablePos = new BlockPos.Mutable();
+
+            for (int z = playerZ - range; z <= playerZ + range; ++z) {
+                for (int x = playerX - range; x <= playerX + range; ++x) {
+                    int idx = (z - playerZ + 16) * 32 + x - playerX + 16;
+                    double dx = (double) RAIN_SIZE_X[idx] * 0.5D;
+                    double dz = (double) RAIN_SIZE_Z[idx] * 0.5D;
+                    mutablePos.set(x, 0, z);
+
+                    int topY = world.getHeightmapPos(Heightmap.Type.MOTION_BLOCKING, mutablePos).getY();
+                    int minY = Math.max(playerY - range, topY);
+                    int maxY = Math.max(playerY + range, topY);
+                    int clampY = Math.max(topY, playerY);
+
+                    if (minY != maxY) {
+                        Random random = new Random((long) x * x * 3121L + x * 45238971L ^ (long) z * z * 418711L + z * 13761L);
+                        mutablePos.set(x, minY, z);
+
+                        if (currentTexture != 1) {
+                            if (currentTexture >= 0) {
+                                tessellator.end();
+                            }
+                            currentTexture = 1;
+                            mc.getTextureManager().bind(SNOW_LOCATION);
+                            buffer.begin(7, DefaultVertexFormats.PARTICLE);
+                        }
+
+                        float fallSpeed = -((float) (ticks & 511) + partialTicks) / 512.0F;
+                        float driftX = (float) (random.nextDouble() + (double) animTicks * 0.01D * (double) ((float) random.nextGaussian()));
+                        float driftZ = (float) (random.nextDouble() + (double) (animTicks * (float) random.nextGaussian()) * 0.001D);
+                        double distX = (double) ((float) x + 0.5F) - camX;
+                        double distZ = (double) ((float) z + 0.5F) - camZ;
+                        float distNorm = MathHelper.sqrt(distX * distX + distZ * distZ) / (float) range;
+                        float alpha = ((1.0F - distNorm * distNorm) * 0.3F + 0.5F) * rainStrength;
+
+                        mutablePos.set(x, clampY, z);
+                        int light = WorldRenderer.getLightColor(world, mutablePos);
+                        int skyLight = light >> 16 & '\uffff';
+                        int blockLight = (light & '\uffff') * 3;
+                        int adjustedSky = (skyLight * 3 + 240) / 4;
+                        int adjustedBlock = (blockLight + 240) / 4;
+
+                        buffer.vertex((double) x - camX - dx + 0.5D, (double) maxY - camY, (double) z - camZ - dz + 0.5D)
+                                .uv(0.0F + driftX, (float) minY * 0.25F + fallSpeed + driftZ)
+                                .color(1.0F, 1.0F, 1.0F, alpha)
+                                .uv2(adjustedBlock, adjustedSky)
+                                .endVertex();
+                        buffer.vertex((double) x - camX + dx + 0.5D, (double) maxY - camY, (double) z - camZ + dz + 0.5D)
+                                .uv(1.0F + driftX, (float) minY * 0.25F + fallSpeed + driftZ)
+                                .color(1.0F, 1.0F, 1.0F, alpha)
+                                .uv2(adjustedBlock, adjustedSky)
+                                .endVertex();
+                        buffer.vertex((double) x - camX + dx + 0.5D, (double) minY - camY, (double) z - camZ + dz + 0.5D)
+                                .uv(1.0F + driftX, (float) maxY * 0.25F + fallSpeed + driftZ)
+                                .color(1.0F, 1.0F, 1.0F, alpha)
+                                .uv2(adjustedBlock, adjustedSky)
+                                .endVertex();
+                        buffer.vertex((double) x - camX - dx + 0.5D, (double) minY - camY, (double) z - camZ - dz + 0.5D)
+                                .uv(0.0F + driftX, (float) maxY * 0.25F + fallSpeed + driftZ)
+                                .color(1.0F, 1.0F, 1.0F, alpha)
+                                .uv2(adjustedBlock, adjustedSky)
+                                .endVertex();
+                    }
+                }
+            }
+
+            if (currentTexture >= 0) {
+                tessellator.end();
+            }
+
+            RenderSystem.enableCull();
+            RenderSystem.disableBlend();
+            RenderSystem.defaultAlphaFunc();
+            RenderSystem.disableAlphaTest();
+            lightTexture.turnOffLightLayer();
+        }
+    }
+
+    // Меню настройки времени и погоды (открывается на \)
     public static class VisualWeatherTimeScreen extends Screen {
-        private ForgeSlider timeSlider;
 
         protected VisualWeatherTimeScreen() {
-            super(new StringTextComponent("Визуал: Время и Погода"));
-        }
-
-        @Override
-        protected void init() {
-            int centerX = this.width / 2;
-            int centerY = this.height / 2;
-
-            // Кнопка включения/выключения своего времени
-            this.addButton(new Button(
-                    centerX - 100, centerY - 55, 200, 20,
-                    new StringTextComponent("Своё время: " + (customTimeEnabled ? "ВКЛ" : "ВЫКЛ (Сервер)")),
-                    btn -> {
-                        customTimeEnabled = !customTimeEnabled;
-                        btn.setMessage(new StringTextComponent("Своё время: " + (customTimeEnabled ? "ВКЛ" : "ВЫКЛ (Сервер)")));
-                    }
-            ));
-
-            // Ползунок времени: от 0 (рассвет, 06:00) до 23999 (минута до рассвета, 05:59)
-            this.timeSlider = new ForgeSlider(
-                    centerX - 100, centerY - 25, 200, 20,
-                    new StringTextComponent("Время: "),
-                    new StringTextComponent(""),
-                    0.0D, 23999.0D, (double) customTime, 1.0D, 0, true
-            ) {
-                @Override
-                protected void updateMessage() {
-                    long ticks = (long) this.getValue();
-                    customTime = ticks;
-                    customTimeEnabled = true;
-                    this.setMessage(new StringTextComponent("Время: " + formatTicksToTime(ticks) + " (" + ticks + ")"));
-                }
-            };
-            this.timeSlider.setMessage(new StringTextComponent("Время: " + formatTicksToTime(customTime) + " (" + customTime + ")"));
-            this.addButton(this.timeSlider);
-
-            // Кнопка погоды (Ясно / Снег)
-            this.addButton(new Button(
-                    centerX - 100, centerY + 10, 200, 20,
-                    new StringTextComponent("Погода: " + (snowEnabled ? "Снег" : "Ясно")),
-                    btn -> {
-                        snowEnabled = !snowEnabled;
-                        if (!snowEnabled && Minecraft.getInstance().level != null) {
-                            Minecraft.getInstance().level.setRainLevel(0.0F);
-                        }
-                        btn.setMessage(new StringTextComponent("Погода: " + (snowEnabled ? "Снег" : "Ясно")));
-                    }
-            ));
-        }
-
-        // Перевод тиков Minecraft (0..23999) в формат ЧЧ:ММ (0 = 06:00 рассвет)
-        private static String formatTicksToTime(long ticks) {
-            long shifted = (ticks + 6000) % 24000;
-            int hours = (int) (shifted / 1000);
-            int minutes = (int) ((shifted % 1000) * 60 / 1000);
-            return String.format("%02d:%02d", hours, minutes);
-        }
-
-        @Override
-        public boolean isPauseScreen() {
-            return false; // Не ставим игру на паузу в одиночке
-        }
-    }
-}
