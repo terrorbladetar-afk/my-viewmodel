@@ -3,9 +3,9 @@ loaderVersion="[36,)"
 license="MIT"
 
 [[mods]]
-modId="myviewmodel"
+modId="examplemod"
 version="1.0.0"
-displayName="My ViewModel"
+displayName="Visual Time & Weather"
 description='''
-Hand position changer for 1.16.5
+Visual time and snow mod for 1.16.5
 '''
