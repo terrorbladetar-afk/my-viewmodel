@@ -3,7 +3,7 @@ package com.example.examplemod;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screen.Screen;
-import net.minecraft.client.gui.widget.button.AbstractSliderButton;
+import net.minecraft.client.gui.widget.AbstractSliderButton; // Исправленный импорт
 import net.minecraft.client.gui.widget.button.Button;
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.LightTexture;
@@ -35,7 +35,7 @@ import java.util.Random;
 public class ExampleMod {
 
     public static boolean customTimeEnabled = false;
-    public static long customTime = 6000L; // 默认正午附近
+    public static long customTime = 6000L; // По умолчанию полдень
     public static boolean snowEnabled = false;
 
     private static final ResourceLocation SNOW_LOCATION = new ResourceLocation("textures/environment/snow.png");
@@ -222,7 +222,7 @@ public class ExampleMod {
             int centerX = this.width / 2;
             int centerY = this.height / 2;
 
-            // 时间开关按钮
+            // Кнопка вкл/выкл времени
             this.addButton(new Button(
                     centerX - 100, centerY - 55, 200, 20,
                     new StringTextComponent("Custom Time: " + (customTimeEnabled ? "ON" : "OFF")),
@@ -232,14 +232,14 @@ public class ExampleMod {
                     }
             ));
 
-            // 时间滑块（自定义 AbstractSliderButton）
+            // Слайдер времени (кастомный AbstractSliderButton)
             TimeSlider timeSlider = new TimeSlider(
                     centerX - 100, centerY - 25, 200, 20,
                     customTime
             );
-            this.addButton(timeSlider);
+            this.children.add(timeSlider); // Исправлено для 1.16.5
 
-            // 天气开关按钮
+            // Кнопка вкл/выкл погоды
             this.addButton(new Button(
                     centerX - 100, centerY + 10, 200, 20,
                     new StringTextComponent("Weather: " + (snowEnabled ? "Snow" : "Clear")),
@@ -262,7 +262,7 @@ public class ExampleMod {
             return false;
         }
 
-        // 自定义时间滑块：0 ~ 23999 tick
+        // Кастомный слайдер времени: 0 ~ 23999 тиков
         private static class TimeSlider extends AbstractSliderButton {
             private static final long MIN = 0L;
             private static final long MAX = 23999L;
@@ -280,7 +280,7 @@ public class ExampleMod {
 
             @Override
             protected void applyValue() {
-                // value 已在 getTicks 中按需计算，这里不需要额外操作
+                // Значение применяется автоматически через getTicks()
             }
 
             long getTicks() {
