@@ -3,6 +3,7 @@ package com.example.examplemod;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screen.Screen;
+import net.minecraft.client.gui.widget.button.AbstractSliderButton;
 import net.minecraft.client.gui.widget.button.Button;
 import net.minecraft.client.renderer.BufferBuilder;
 import net.minecraft.client.renderer.LightTexture;
@@ -23,7 +24,6 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
-import net.minecraftforge.fml.client.widget.ForgeSlider;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
@@ -35,7 +35,7 @@ import java.util.Random;
 public class ExampleMod {
 
     public static boolean customTimeEnabled = false;
-    public static long customTime = 0L; // 0 = рассвет (06:00), 23999 = минута до рассвета (05:59)
+    public static long customTime = 6000L; // 默认正午附近
     public static boolean snowEnabled = false;
 
     private static final ResourceLocation SNOW_LOCATION = new ResourceLocation("textures/environment/snow.png");
@@ -48,8 +48,13 @@ public class ExampleMod {
                 float f = (float) (j - 16);
                 float f1 = (float) (i - 16);
                 float f2 = MathHelper.sqrt(f * f + f1 * f1);
-                RAIN_SIZE_X[i << 5 | j] = -f1 / f2;
-                RAIN_SIZE_Z[i << 5 | j] = f / f2;
+                if (f2 == 0.0F) {
+                    RAIN_SIZE_X[i << 5 | j] = 0.0F;
+                    RAIN_SIZE_Z[i << 5 | j] = 0.0F;
+                } else {
+                    RAIN_SIZE_X[i << 5 | j] = -f1 / f2;
+                    RAIN_SIZE_Z[i << 5 | j] = f / f2;
+                }
             }
         }
     }
@@ -81,32 +86,33 @@ public class ExampleMod {
 
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
+        if (event.phase != TickEvent.Phase.END) return;
+
         Minecraft mc = Minecraft.getInstance();
         ClientWorld world = mc.level;
         if (world == null) return;
 
-        // 1. Визуальное время (фиксируем каждый тик поверх времени сервера)
         if (customTimeEnabled) {
             world.setDayTime(customTime);
         }
 
-        // 2. Визуальный снег через встроенный WeatherRenderHandler Forge (без Mixin)
         DimensionRenderInfo effects = world.effects();
         if (snowEnabled) {
             world.setRainLevel(1.0F);
             if (!(effects.getWeatherRenderHandler() instanceof CustomSnowRenderer)) {
                 effects.setWeatherRenderHandler(new CustomSnowRenderer());
             }
-        } else if (effects.getWeatherRenderHandler() instanceof CustomSnowRenderer) {
-            effects.setWeatherRenderHandler(null);
-            world.setRainLevel(0.0F);
+        } else {
+            if (effects.getWeatherRenderHandler() instanceof CustomSnowRenderer) {
+                effects.setWeatherRenderHandler(null);
+            }
         }
     }
 
-    // Рендерер чистого снега в любом биоме (использует стандартную текстуру snow.png)
     public static class CustomSnowRenderer implements IWeatherRenderHandler {
         @Override
-        public void render(int ticks, float partialTicks, ClientWorld world, Minecraft mc, LightTexture lightTexture, double camX, double camY, double camZ) {
+        public void render(int ticks, float partialTicks, ClientWorld world, Minecraft mc,
+                           LightTexture lightTexture, double camX, double camY, double camZ) {
             float rainStrength = world.getRainLevel(partialTicks);
             if (rainStrength <= 0.0F) return;
 
@@ -118,21 +124,24 @@ public class ExampleMod {
             Tessellator tessellator = Tessellator.getInstance();
             BufferBuilder buffer = tessellator.getBuilder();
             RenderSystem.disableCull();
-            RenderSystem.normal3f(0.0F, 1.0F, 0.0F);
             RenderSystem.enableBlend();
             RenderSystem.defaultBlendFunc();
             RenderSystem.defaultAlphaFunc();
             RenderSystem.enableAlphaTest();
 
             int range = Minecraft.useFancyGraphics() ? 10 : 5;
-            int currentTexture = -1;
             float animTicks = (float) ticks + partialTicks;
             RenderSystem.color4f(1.0F, 1.0F, 1.0F, 1.0F);
             BlockPos.Mutable mutablePos = new BlockPos.Mutable();
 
+            boolean drawing = false;
+            mc.getTextureManager().bind(SNOW_LOCATION);
+
             for (int z = playerZ - range; z <= playerZ + range; ++z) {
                 for (int x = playerX - range; x <= playerX + range; ++x) {
                     int idx = (z - playerZ + 16) * 32 + x - playerX + 16;
+                    if (idx < 0 || idx >= RAIN_SIZE_X.length) continue;
+
                     double dx = (double) RAIN_SIZE_X[idx] * 0.5D;
                     double dz = (double) RAIN_SIZE_Z[idx] * 0.5D;
                     mutablePos.set(x, 0, z);
@@ -144,19 +153,14 @@ public class ExampleMod {
 
                     if (minY != maxY) {
                         Random random = new Random((long) x * x * 3121L + x * 45238971L ^ (long) z * z * 418711L + z * 13761L);
-                        mutablePos.set(x, minY, z);
 
-                        if (currentTexture != 1) {
-                            if (currentTexture >= 0) {
-                                tessellator.end();
-                            }
-                            currentTexture = 1;
-                            mc.getTextureManager().bind(SNOW_LOCATION);
+                        if (!drawing) {
                             buffer.begin(7, DefaultVertexFormats.PARTICLE);
+                            drawing = true;
                         }
 
                         float fallSpeed = -((float) (ticks & 511) + partialTicks) / 512.0F;
-                        float driftX = (float) (random.nextDouble() + (double) animTicks * 0.01D * (double) ((float) random.nextGaussian()));
+                        float driftX = (float) (random.nextDouble() + (double) animTicks * 0.01D * random.nextGaussian());
                         float driftZ = (float) (random.nextDouble() + (double) (animTicks * (float) random.nextGaussian()) * 0.001D);
                         double distX = (double) ((float) x + 0.5F) - camX;
                         double distZ = (double) ((float) z + 0.5F) - camZ;
@@ -165,8 +169,8 @@ public class ExampleMod {
 
                         mutablePos.set(x, clampY, z);
                         int light = WorldRenderer.getLightColor(world, mutablePos);
-                        int skyLight = light >> 16 & '\uffff';
-                        int blockLight = (light & '\uffff') * 3;
+                        int skyLight = light >> 16 & 0xFFFF;
+                        int blockLight = (light & 0xFFFF) * 3;
                         int adjustedSky = (skyLight * 3 + 240) / 4;
                         int adjustedBlock = (blockLight + 240) / 4;
 
@@ -194,7 +198,7 @@ public class ExampleMod {
                 }
             }
 
-            if (currentTexture >= 0) {
+            if (drawing) {
                 tessellator.end();
             }
 
@@ -206,7 +210,82 @@ public class ExampleMod {
         }
     }
 
-    // Меню настройки времени и погоды (открывается на \)
+    // ---------- GUI ----------
     public static class VisualWeatherTimeScreen extends Screen {
 
         protected VisualWeatherTimeScreen() {
+            super(new StringTextComponent("Visual: Time & Weather"));
+        }
+
+        @Override
+        protected void init() {
+            int centerX = this.width / 2;
+            int centerY = this.height / 2;
+
+            // 时间开关按钮
+            this.addButton(new Button(
+                    centerX - 100, centerY - 55, 200, 20,
+                    new StringTextComponent("Custom Time: " + (customTimeEnabled ? "ON" : "OFF")),
+                    btn -> {
+                        customTimeEnabled = !customTimeEnabled;
+                        btn.setMessage(new StringTextComponent("Custom Time: " + (customTimeEnabled ? "ON" : "OFF")));
+                    }
+            ));
+
+            // 时间滑块（自定义 AbstractSliderButton）
+            TimeSlider timeSlider = new TimeSlider(
+                    centerX - 100, centerY - 25, 200, 20,
+                    customTime
+            );
+            this.addButton(timeSlider);
+
+            // 天气开关按钮
+            this.addButton(new Button(
+                    centerX - 100, centerY + 10, 200, 20,
+                    new StringTextComponent("Weather: " + (snowEnabled ? "Snow" : "Clear")),
+                    btn -> {
+                        snowEnabled = !snowEnabled;
+                        btn.setMessage(new StringTextComponent("Weather: " + (snowEnabled ? "Snow" : "Clear")));
+                    }
+            ));
+        }
+
+        private static String formatTicksToTime(long ticks) {
+            long shifted = (ticks + 6000) % 24000;
+            int hours = (int) (shifted / 1000);
+            int minutes = (int) ((shifted % 1000) * 60 / 1000);
+            return String.format("%02d:%02d", hours, minutes);
+        }
+
+        @Override
+        public boolean isPauseScreen() {
+            return false;
+        }
+
+        // 自定义时间滑块：0 ~ 23999 tick
+        private static class TimeSlider extends AbstractSliderButton {
+            private static final long MIN = 0L;
+            private static final long MAX = 23999L;
+
+            TimeSlider(int x, int y, int width, int height, long initialValue) {
+                super(x, y, width, height, new StringTextComponent(""), (double) (initialValue - MIN) / (double) (MAX - MIN));
+                this.updateMessage();
+            }
+
+            @Override
+            protected void updateMessage() {
+                long ticks = this.getTicks();
+                this.setMessage(new StringTextComponent("Time: " + formatTicksToTime(ticks) + " (" + ticks + ")"));
+            }
+
+            @Override
+            protected void applyValue() {
+                // value 已在 getTicks 中按需计算，这里不需要额外操作
+            }
+
+            long getTicks() {
+                return MIN + Math.round(this.value * (double) (MAX - MIN));
+            }
+        }
+    }
+}
