@@ -232,35 +232,6 @@ public class ExampleMod {
                     }
             ));
 
-            // 手动实现的滑块，直接继承 Button
-            this.timeSlider = new TimeSlider(
-                    centerX - 100, centerY - 25, 200, 20,
-                    customTime
-            );
-            this.addButton(this.timeSlider);
-
-            this.addButton(new Button(
-                    centerX - 100, centerY + 10, 200, 20,
-                    new StringTextComponent("Weather: " + (snowEnabled ? "Snow" : "Clear")),
-                    btn -> {
-                        snowEnabled = !snowEnabled;
-                        btn.setMessage(new StringTextComponent("Weather: " + (snowEnabled ? "Snow" : "Clear")));
-                    }
-            ));
-        }
-
-        private static String formatTicksToTime(long ticks) {
-            long shifted = (ticks + 6000) % 24000;
-            int hours = (int) (shifted / 1000);
-            int minutes = (int) ((shifted % 1000) * 60 / 1000);
-            return String.format("%02d:%02d", hours, minutes);
-        }
-
-        @Override
-        public boolean isPauseScreen() {
-            return false;
-        }
-
         // 手动实现的滑块类，继承 Button
         private static class TimeSlider extends Button {
             private static final long MIN = 0L;
@@ -293,14 +264,12 @@ public class ExampleMod {
             }
 
             @Override
-            public void renderButton(int mouseX, int mouseY, float partialTicks) {
-                super.renderButton(mouseX, mouseY, partialTicks);
+            public void renderButton(com.mojang.blaze3d.matrix.MatrixStack matrixStack, int mouseX, int mouseY, float partialTicks) {
+                super.renderButton(matrixStack, mouseX, mouseY, partialTicks);
 
                 // 绘制滑块指示器（简单的竖线）
                 double ratio = (customTime - MIN) / (double) (MAX - MIN);
                 int sliderX = this.x + 4 + (int) (ratio * (this.width - 8));
-                fill(sliderX - 1, this.y + 2, sliderX + 1, this.y + this.height - 2, 0xFFFFFFFF);
+                fill(matrixStack, sliderX - 1, this.y + 2, sliderX + 1, this.y + this.height - 2, 0xFFFFFFFF);
             }
         }
-    }
-}
