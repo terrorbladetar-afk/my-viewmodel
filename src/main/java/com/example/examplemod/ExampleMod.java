@@ -1,5 +1,6 @@
 package com.example.examplemod;
 
+import com.mojang.blaze3d.matrix.MatrixStack;
 import com.mojang.blaze3d.systems.RenderSystem;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screen.Screen;
@@ -212,9 +213,7 @@ public class ExampleMod {
     // ---------- GUI ----------
     public static class VisualWeatherTimeScreen extends Screen {
 
-        private TimeSlider timeSlider;
-
-        protected VisualWeatherTimeScreen() {
+        public VisualWeatherTimeScreen() {
             super(new StringTextComponent("Visual: Time & Weather"));
         }
 
@@ -232,44 +231,72 @@ public class ExampleMod {
                     }
             ));
 
-        // 手动实现的滑块类，继承 Button
-        private static class TimeSlider extends Button {
-            private static final long MIN = 0L;
-            private static final long MAX = 23999L;
+            this.addButton(new TimeSlider(
+                    centerX - 100, centerY - 25, 200, 20,
+                    customTime
+            ));
 
-            TimeSlider(int x, int y, int width, int height, long initialValue) {
-                super(x, y, width, height, new StringTextComponent(""), btn -> {});
-                long clamped = MathHelper.clamp(initialValue, MIN, MAX);
-                customTime = clamped;
-                this.setMessage(new StringTextComponent("Time: " + formatTicksToTime(clamped) + " (" + clamped + ")"));
-            }
-
-            @Override
-            public void onClick(double mouseX, double mouseY) {
-                this.updateValueFromMouse(mouseX);
-            }
-
-            @Override
-            public void onDrag(double mouseX, double mouseY, double dragX, double dragY) {
-                this.updateValueFromMouse(mouseX);
-            }
-
-            private void updateValueFromMouse(double mouseX) {
-                double ratio = (mouseX - (this.x + 4)) / (double) (this.width - 8);
-                ratio = MathHelper.clamp(ratio, 0.0D, 1.0D);
-                long ticks = MIN + Math.round(ratio * (double) (MAX - MIN));
-                customTime = ticks;
-                customTimeEnabled = true;
-                this.setMessage(new StringTextComponent("Time: " + formatTicksToTime(ticks) + " (" + ticks + ")"));
-            }
-
-            @Override
-            public void renderButton(com.mojang.blaze3d.matrix.MatrixStack matrixStack, int mouseX, int mouseY, float partialTicks) {
-                super.renderButton(matrixStack, mouseX, mouseY, partialTicks);
-
-                // 绘制滑块指示器（简单的竖线）
-                double ratio = (customTime - MIN) / (double) (MAX - MIN);
-                int sliderX = this.x + 4 + (int) (ratio * (this.width - 8));
-                fill(matrixStack, sliderX - 1, this.y + 2, sliderX + 1, this.y + this.height - 2, 0xFFFFFFFF);
-            }
+            this.addButton(new Button(
+                    centerX - 100, centerY + 10, 200, 20,
+                    new StringTextComponent("Weather: " + (snowEnabled ? "Snow" : "Clear")),
+                    btn -> {
+                        snowEnabled = !snowEnabled;
+                        btn.setMessage(new StringTextComponent("Weather: " + (snowEnabled ? "Snow" : "Clear")));
+                    }
+            ));
         }
+
+        public static String formatTicksToTime(long ticks) {
+            long shifted = (ticks + 6000) % 24000;
+            int hours = (int) (shifted / 1000);
+            int minutes = (int) ((shifted % 1000) * 60 / 1000);
+            return String.format("%02d:%02d", hours, minutes);
+        }
+
+        @Override
+        public boolean isPauseScreen() {
+            return false;
+        }
+    }
+
+    // Отдельный класс слайдера (вынесен из Screen, чтобы не было проблем со скобками)
+    public static class TimeSlider extends Button {
+        private static final long MIN = 0L;
+        private static final long MAX = 23999L;
+
+        public TimeSlider(int x, int y, int width, int height, long initialValue) {
+            super(x, y, width, height, new StringTextComponent(""), btn -> {});
+            long clamped = MathHelper.clamp(initialValue, MIN, MAX);
+            customTime = clamped;
+            this.setMessage(new StringTextComponent("Time: " + VisualWeatherTimeScreen.formatTicksToTime(clamped) + " (" + clamped + ")"));
+        }
+
+        @Override
+        public void onClick(double mouseX, double mouseY) {
+            this.updateValueFromMouse(mouseX);
+        }
+
+        @Override
+        public void onDrag(double mouseX, double mouseY, double dragX, double dragY) {
+            this.updateValueFromMouse(mouseX);
+        }
+
+        private void updateValueFromMouse(double mouseX) {
+            double ratio = (mouseX - (this.x + 4)) / (double) (this.width - 8);
+            ratio = MathHelper.clamp(ratio, 0.0D, 1.0D);
+            long ticks = MIN + Math.round(ratio * (double) (MAX - MIN));
+            customTime = ticks;
+            customTimeEnabled = true;
+            this.setMessage(new StringTextComponent("Time: " + VisualWeatherTimeScreen.formatTicksToTime(ticks) + " (" + ticks + ")"));
+        }
+
+        @Override
+        public void renderButton(MatrixStack matrixStack, int mouseX, int mouseY, float partialTicks) {
+            super.renderButton(matrixStack, mouseX, mouseY, partialTicks);
+
+            double ratio = (customTime - MIN) / (double) (MAX - MIN);
+            int sliderX = this.x + 4 + (int) (ratio * (this.width - 8));
+            fill(matrixStack, sliderX - 1, this.y + 2, sliderX + 1, this.y + this.height - 2, 0xFFFFFFFF);
+        }
+    }
+}
