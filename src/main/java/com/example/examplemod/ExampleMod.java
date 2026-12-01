@@ -23,7 +23,7 @@ import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.client.registry.ClientRegistry;
-import net.minecraftforge.fml.client.widget.ForgeSlider;
+import net.minecraftforge.fml.client.gui.widget.Slider;
 import net.minecraftforge.fml.common.Mod;
 import net.minecraftforge.fml.event.lifecycle.FMLClientSetupEvent;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
@@ -223,20 +223,19 @@ public class ExampleMod {
                     }
             ));
 
-            ForgeSlider timeSlider = new ForgeSlider(
+            Slider timeSlider = new Slider(
                     centerX - 100, centerY - 25, 200, 20,
                     new StringTextComponent("Time: "),
                     new StringTextComponent(""),
-                    0.0D, 23999.0D, (double) customTime, 1.0D, 0, true
-            ) {
-                @Override
-                protected void updateMessage() {
-                    long ticks = (long) this.getValue();
-                    customTime = ticks;
-                    customTimeEnabled = true;
-                    this.setMessage(new StringTextComponent("Time: " + formatTicksToTime(ticks) + " (" + ticks + ")"));
-                }
-            };
+                    0.0D, 23999.0D, (double) customTime, false, false,
+                    btn -> {},
+                    slider -> {
+                        long ticks = slider.getValueInt();
+                        customTime = ticks;
+                        customTimeEnabled = true;
+                        slider.setMessage(new StringTextComponent("Time: " + formatTicksToTime(ticks) + " (" + ticks + ")"));
+                    }
+            );
             timeSlider.setMessage(new StringTextComponent("Time: " + formatTicksToTime(customTime) + " (" + customTime + ")"));
             this.addButton(timeSlider);
 
