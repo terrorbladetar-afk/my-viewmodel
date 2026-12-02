@@ -6,7 +6,7 @@ buildscript {
     }
     dependencies {
         classpath group: 'net.minecraftforge.gradle', name: 'ForgeGradle', version: '5.1.+', changing: true
-        classpath 'org.spongepowered:mixingradle:0.7-SNAPSHOT'
+        classpath 'org.spongepowered:mixingradle:0.7.+'
     }
 }
 
@@ -46,7 +46,9 @@ mixin {
 }
 
 repositories {
+    maven { url = 'https://minecraftforge.net' }
     maven { url = 'https://spongepowered.org' }
+    mavenCentral()
 }
 
 dependencies {
