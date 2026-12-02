@@ -1,17 +1,14 @@
 buildscript {
     repositories {
         maven { url = 'https://minecraftforge.net' }
-        maven { url = 'https://spongepowered.org' }
         mavenCentral()
     }
     dependencies {
-        classpath group: 'net.minecraftforge.gradle', name: 'ForgeGradle', version: '5.1.+', changing: true
-        classpath 'org.spongepowered:mixingradle:0.7.+'
+        classpath group: 'net.minecraftforge.gradle', name: 'ForgeGradle', version: '4.1.+', changing: true
     }
 }
 
 apply plugin: 'net.minecraftforge.gradle'
-apply plugin: 'org.spongepowered.mixin'
 apply plugin: 'eclipse'
 apply plugin: 'maven-publish'
 
@@ -29,7 +26,6 @@ minecraft {
             workingDirectory project.file('run')
             property 'forge.logging.markers', 'REGISTRIES'
             property 'forge.logging.console.level', 'debug'
-            arg '-mixin.config=examplemod.mixins.json'
 
             mods {
                 examplemod {
@@ -40,20 +36,8 @@ minecraft {
     }
 }
 
-mixin {
-    add sourceSets.main, 'examplemod.refmap.json'
-    config 'examplemod.mixins.json'
-}
-
-repositories {
-    maven { url = 'https://minecraftforge.net' }
-    maven { url = 'https://spongepowered.org' }
-    mavenCentral()
-}
-
 dependencies {
     minecraft 'net.minecraftforge:forge:1.16.5-36.2.34'
-    annotationProcessor 'org.spongepowered:mixin:0.8.5:processor'
 }
 
 jar {
@@ -65,8 +49,7 @@ jar {
             "Implementation-Title": project.name,
             "Implementation-Version": "${version}",
             "Implementation-Vendor": "examplemodsareus",
-            "Implementation-Timestamp": new Date().format("yyyy-MM-dd'T'HH:mm:ssZ"),
-            "MixinConfigs": "examplemod.mixins.json"
+            "Implementation-Timestamp": new Date().format("yyyy-MM-dd'T'HH:mm:ssZ")
         ])
     }
 }
