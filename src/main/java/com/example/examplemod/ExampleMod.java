@@ -36,9 +36,8 @@ public class ExampleMod {
 
     public static boolean customTimeEnabled = false;
     public static long customTime = 0L;
-    public static int weatherMode = 0; // 0 = Clear, 1 = Rain, 2 = Snow, 3 = Thunder
+    public static boolean snowEnabled = false;
 
-    private static final ResourceLocation RAIN_LOCATION = new ResourceLocation("textures/environment/rain.png");
     private static final ResourceLocation SNOW_LOCATION = new ResourceLocation("textures/environment/snow.png");
     private static final float[] RAIN_SIZE_X = new float[1024];
     private static final float[] RAIN_SIZE_Z = new float[1024];
@@ -82,65 +81,33 @@ public class ExampleMod {
 
     @SubscribeEvent
     public void onClientTick(TickEvent.ClientTickEvent event) {
-        ClientWorld world = Minecraft.getInstance().level;
+        Minecraft mc = Minecraft.getInstance();
+        ClientWorld world = mc.level;
         if (world == null) return;
 
         if (customTimeEnabled) {
             world.setDayTime(customTime);
         }
 
-        if (event.phase == TickEvent.Phase.START) {
-            if (weatherMode == 0 || weatherMode == 2) {
-                world.setRainLevel(0.0F);
-                world.setThunderLevel(0.0F);
-            }
-        } else {
-            applyWeather(world);
-        }
-    }
-
-    @SubscribeEvent
-    public void onRenderTick(TickEvent.RenderTickEvent event) {
-        ClientWorld world = Minecraft.getInstance().level;
-        if (world == null) return;
-
-        if (event.phase == TickEvent.Phase.START) {
-            if (customTimeEnabled) {
-                world.setDayTime(customTime);
-            }
-            applyWeather(world);
-        } else if (event.phase == TickEvent.Phase.END) {
-            if (weatherMode == 0 || weatherMode == 2) {
-                world.setRainLevel(0.0F);
-                world.setThunderLevel(0.0F);
-            }
-        }
-    }
-
-    private static void applyWeather(ClientWorld world) {
         DimensionRenderInfo effects = world.effects();
-        if (weatherMode == 0) {
-            world.setRainLevel(0.0F);
-            world.setThunderLevel(0.0F);
-            if (effects.getWeatherRenderHandler() instanceof CustomWeatherRenderer) {
-                effects.setWeatherRenderHandler(null);
-            }
-        } else {
+        if (snowEnabled) {
             world.setRainLevel(1.0F);
-            world.setThunderLevel(weatherMode == 3 ? 1.0F : 0.0F);
-            if (!(effects.getWeatherRenderHandler() instanceof CustomWeatherRenderer)) {
-                effects.setWeatherRenderHandler(new CustomWeatherRenderer());
+            if (!(effects.getWeatherRenderHandler() instanceof CustomSnowRenderer)) {
+                effects.setWeatherRenderHandler(new CustomSnowRenderer());
             }
+        } else if (effects.getWeatherRenderHandler() instanceof CustomSnowRenderer) {
+            effects.setWeatherRenderHandler(null);
+            world.setRainLevel(0.0F);
         }
     }
 
-    public static class CustomWeatherRenderer implements IWeatherRenderHandler {
+    public static class CustomSnowRenderer implements IWeatherRenderHandler {
         @Override
         public void render(int ticks, float partialTicks, ClientWorld world, Minecraft mc,
                            LightTexture lightTexture, double camX, double camY, double camZ) {
-            if (weatherMode == 0) return;
+            float rainStrength = world.getRainLevel(partialTicks);
+            if (rainStrength <= 0.0F) return;
 
-            boolean isSnow = (weatherMode == 2);
             lightTexture.turnOnLightLayer();
             int playerX = MathHelper.floor(camX);
             int playerY = MathHelper.floor(camY);
@@ -156,7 +123,7 @@ public class ExampleMod {
             RenderSystem.enableAlphaTest();
 
             int range = Minecraft.useFancyGraphics() ? 10 : 5;
-            boolean bound = false;
+            int currentTexture = -1;
             float animTicks = (float) ticks + partialTicks;
             RenderSystem.color4f(1.0F, 1.0F, 1.0F, 1.0F);
             BlockPos.Mutable mutablePos = new BlockPos.Mutable();
@@ -175,80 +142,57 @@ public class ExampleMod {
 
                     if (minY != maxY) {
                         Random random = new Random((long) x * x * 3121L + x * 45238971L ^ (long) z * z * 418711L + z * 13761L);
+                        mutablePos.set(x, minY, z);
 
-                        if (!bound) {
-                            bound = true;
-                            mc.getTextureManager().bind(isSnow ? SNOW_LOCATION : RAIN_LOCATION);
+                        if (currentTexture != 1) {
+                            if (currentTexture >= 0) {
+                                tessellator.end();
+                            }
+                            currentTexture = 1;
+                            mc.getTextureManager().bind(SNOW_LOCATION);
                             buffer.begin(7, DefaultVertexFormats.PARTICLE);
                         }
 
+                        float fallSpeed = -((float) (ticks & 511) + partialTicks) / 512.0F;
+                        float driftX = (float) (random.nextDouble() + (double) animTicks * 0.01D * (double) ((float) random.nextGaussian()));
+                        float driftZ = (float) (random.nextDouble() + (double) (animTicks * (float) random.nextGaussian()) * 0.001D);
                         double distX = (double) ((float) x + 0.5F) - camX;
                         double distZ = (double) ((float) z + 0.5F) - camZ;
                         float distNorm = MathHelper.sqrt(distX * distX + distZ * distZ) / (float) range;
+                        float alpha = ((1.0F - distNorm * distNorm) * 0.3F + 0.5F) * rainStrength;
+
                         mutablePos.set(x, clampY, z);
                         int light = WorldRenderer.getLightColor(world, mutablePos);
+                        int skyLight = light >> 16 & '\uffff';
+                        int blockLight = (light & '\uffff') * 3;
+                        int adjustedSky = (skyLight * 3 + 240) / 4;
+                        int adjustedBlock = (blockLight + 240) / 4;
 
-                        if (!isSnow) {
-                            float alpha = (1.0F - distNorm * distNorm) * 0.5F + 0.5F;
-                            int offset = ticks + x * x * 3121 + x * 45238971 + z * z * 418711 + z * 13761 & 31;
-                            float vOffset = -((float) offset + partialTicks) / 32.0F * (3.0F + random.nextFloat());
-                            int sky = light >> 16 & '\uffff';
-                            int block = light & '\uffff';
-
-                            buffer.vertex((double) x - camX - dx + 0.5D, (double) maxY - camY, (double) z - camZ - dz + 0.5D)
-                                    .uv(0.0F, (float) minY * 0.25F + vOffset)
-                                    .color(1.0F, 1.0F, 1.0F, alpha)
-                                    .uv2(block, sky)
-                                    .endVertex();
-                            buffer.vertex((double) x - camX + dx + 0.5D, (double) maxY - camY, (double) z - camZ + dz + 0.5D)
-                                    .uv(1.0F, (float) minY * 0.25F + vOffset)
-                                    .color(1.0F, 1.0F, 1.0F, alpha)
-                                    .uv2(block, sky)
-                                    .endVertex();
-                            buffer.vertex((double) x - camX + dx + 0.5D, (double) minY - camY, (double) z - camZ + dz + 0.5D)
-                                    .uv(1.0F, (float) maxY * 0.25F + vOffset)
-                                    .color(1.0F, 1.0F, 1.0F, alpha)
-                                    .uv2(block, sky)
-                                    .endVertex();
-                            buffer.vertex((double) x - camX - dx + 0.5D, (double) minY - camY, (double) z - camZ - dz + 0.5D)
-                                    .uv(0.0F, (float) maxY * 0.25F + vOffset)
-                                    .color(1.0F, 1.0F, 1.0F, alpha)
-                                    .uv2(block, sky)
-                                    .endVertex();
-                        } else {
-                            float fallSpeed = -((float) (ticks & 511) + partialTicks) / 512.0F;
-                            float driftX = (float) (random.nextDouble() + (double) animTicks * 0.01D * (double) ((float) random.nextGaussian()));
-                            float driftZ = (float) (random.nextDouble() + (double) (animTicks * (float) random.nextGaussian()) * 0.001D);
-                            float alpha = (1.0F - distNorm * distNorm) * 0.3F + 0.5F;
-                            int sky = ((light >> 16 & '\uffff') * 3 + 240) / 4;
-                            int block = ((light & '\uffff') * 3 + 240) / 4;
-
-                            buffer.vertex((double) x - camX - dx + 0.5D, (double) maxY - camY, (double) z - camZ - dz + 0.5D)
-                                    .uv(0.0F + driftX, (float) minY * 0.25F + fallSpeed + driftZ)
-                                    .color(1.0F, 1.0F, 1.0F, alpha)
-                                    .uv2(block, sky)
-                                    .endVertex();
-                            buffer.vertex((double) x - camX + dx + 0.5D, (double) maxY - camY, (double) z - camZ + dz + 0.5D)
-                                    .uv(1.0F + driftX, (float) minY * 0.25F + fallSpeed + driftZ)
-                                    .color(1.0F, 1.0F, 1.0F, alpha)
-                                    .uv2(block, sky)
-                                    .endVertex();
-                            buffer.vertex((double) x - camX + dx + 0.5D, (double) minY - camY, (double) z - camZ + dz + 0.5D)
-                                    .uv(1.0F + driftX, (float) maxY * 0.25F + fallSpeed + driftZ)
-                                    .color(1.0F, 1.0F, 1.0F, alpha)
-                                    .uv2(block, sky)
-                                    .endVertex();
-                            buffer.vertex((double) x - camX - dx + 0.5D, (double) minY - camY, (double) z - camZ - dz + 0.5D)
-                                    .uv(0.0F + driftX, (float) maxY * 0.25F + fallSpeed + driftZ)
-                                    .color(1.0F, 1.0F, 1.0F, alpha)
-                                    .uv2(block, sky)
-                                    .endVertex();
-                        }
+                        buffer.vertex((double) x - camX - dx + 0.5D, (double) maxY - camY, (double) z - camZ - dz + 0.5D)
+                                .uv(0.0F + driftX, (float) minY * 0.25F + fallSpeed + driftZ)
+                                .color(1.0F, 1.0F, 1.0F, alpha)
+                                .uv2(adjustedBlock, adjustedSky)
+                                .endVertex();
+                        buffer.vertex((double) x - camX + dx + 0.5D, (double) maxY - camY, (double) z - camZ + dz + 0.5D)
+                                .uv(1.0F + driftX, (float) minY * 0.25F + fallSpeed + driftZ)
+                                .color(1.0F, 1.0F, 1.0F, alpha)
+                                .uv2(adjustedBlock, adjustedSky)
+                                .endVertex();
+                        buffer.vertex((double) x - camX + dx + 0.5D, (double) minY - camY, (double) z - camZ + dz + 0.5D)
+                                .uv(1.0F + driftX, (float) maxY * 0.25F + fallSpeed + driftZ)
+                                .color(1.0F, 1.0F, 1.0F, alpha)
+                                .uv2(adjustedBlock, adjustedSky)
+                                .endVertex();
+                        buffer.vertex((double) x - camX - dx + 0.5D, (double) minY - camY, (double) z - camZ - dz + 0.5D)
+                                .uv(0.0F + driftX, (float) maxY * 0.25F + fallSpeed + driftZ)
+                                .color(1.0F, 1.0F, 1.0F, alpha)
+                                .uv2(adjustedBlock, adjustedSky)
+                                .endVertex();
                     }
                 }
             }
 
-            if (bound) {
+            if (currentTexture >= 0) {
                 tessellator.end();
             }
 
@@ -298,21 +242,12 @@ public class ExampleMod {
 
             this.addButton(new Button(
                     centerX - 100, centerY + 10, 200, 20,
-                    new StringTextComponent("Weather: " + getWeatherName()),
+                    new StringTextComponent("Weather: " + (snowEnabled ? "Snow" : "Clear")),
                     btn -> {
-                        weatherMode = (weatherMode + 1) % 4;
-                        btn.setMessage(new StringTextComponent("Weather: " + getWeatherName()));
+                        snowEnabled = !snowEnabled;
+                        btn.setMessage(new StringTextComponent("Weather: " + (snowEnabled ? "Snow" : "Clear")));
                     }
             ));
-        }
-
-        private static String getWeatherName() {
-            switch (weatherMode) {
-                case 1: return "Rain";
-                case 2: return "Snow";
-                case 3: return "Thunder";
-                default: return "Clear";
-            }
         }
 
         private static String formatTicksToTime(long ticks) {
