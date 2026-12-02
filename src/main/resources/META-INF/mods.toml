@@ -6,6 +6,7 @@ license="MIT"
 modId="examplemod"
 version="1.0.0"
 displayName="Visual Time & Weather"
+displayTest="IGNORE_SERVER_VERSION"
 description='''
 Visual time and snow mod for 1.16.5
 '''
