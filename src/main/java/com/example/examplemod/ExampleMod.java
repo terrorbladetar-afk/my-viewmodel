@@ -2,6 +2,7 @@ package com.example.examplemod;
 
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.settings.KeyBinding;
+import net.minecraft.client.world.ClientWorld;
 import net.minecraftforge.common.MinecraftForge;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
@@ -18,9 +19,9 @@ import org.lwjgl.glfw.GLFW;
 @Mod("examplemod")
 public class ExampleMod {
     public static KeyBinding openGuiKey;
+    private static final CustomWeatherRenderer CUSTOM_WEATHER = new CustomWeatherRenderer();
 
     public ExampleMod() {
-        // Позволяет заходить на любые серверы без установленного мода
         ModLoadingContext.get().registerExtensionPoint(
                 ExtensionPoint.DISPLAYTEST,
                 () -> Pair.of(() -> FMLNetworkConstants.IGNORESERVERONLY, (a, b) -> true)
@@ -44,22 +45,43 @@ public class ExampleMod {
             mc.setScreen(new ModScreen());
         }
 
+        ClientWorld world = mc.level;
+
+        // Переключаем рендер погоды на кастомный или стандартный серверный
+        if (WeatherTimeConfig.currentWeather == WeatherTimeConfig.WeatherMode.DEFAULT) {
+            if (world.effects().getWeatherRenderHandler() == CUSTOM_WEATHER) {
+                world.effects().setWeatherRenderHandler(null);
+            }
+        } else {
+            if (world.effects().getWeatherRenderHandler() != CUSTOM_WEATHER) {
+                world.effects().setWeatherRenderHandler(CUSTOM_WEATHER);
+            }
+        }
+
         switch (WeatherTimeConfig.currentWeather) {
             case CLEAR:
-                mc.level.setRainLevel(0.0F);
-                mc.level.setThunderLevel(0.0F);
+                world.setRainLevel(0.0F);
+                world.setThunderLevel(0.0F);
                 break;
             case RAIN:
             case SNOW:
-                mc.level.setRainLevel(1.0F);
-                mc.level.setThunderLevel(0.0F);
+                world.setRainLevel(1.0F);
+                world.setThunderLevel(0.0F);
                 break;
             case THUNDER:
-                mc.level.setRainLevel(1.0F);
-                mc.level.setThunderLevel(1.0F);
+                world.setRainLevel(1.0F);
+                world.setThunderLevel(1.0F);
                 break;
             default:
                 break;
+        }
+    }
+
+    @SubscribeEvent
+    public void onRenderTick(TickEvent.RenderTickEvent event) {
+        Minecraft mc = Minecraft.getInstance();
+        if (mc.level != null && WeatherTimeConfig.customTimeEnabled) {
+            mc.level.setDayTime(WeatherTimeConfig.customTime);
         }
     }
 }
